@@ -1,320 +1,377 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-
-import '../../core/constants/app_constants.dart';
-import '../../ml/movenet_service.dart';
-import '../../state/blocs/posture_bloc/posture_bloc.dart';
-import '../../utils/posture_classifier.dart';
+import 'package:google_fonts/google_fonts.dart';
+import '../../domain/entities/user_profile_entity.dart';
+import '../../domain/repositories/user_profile_repository.dart';
+import '../../ml/step_counter_service.dart';
+// import '../widgets/branded_header.dart';
 import 'camera_screen.dart';
-import 'posture_analysis_screen.dart';
 
-class HomeScreen extends StatelessWidget {
+class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
-  Future<void> _runModelSelfTest(BuildContext context) async {
-    final moveNetService = context.read<MoveNetService>();
-    try {
-      await moveNetService.initialize();
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('MoveNet model loaded successfully.'),
-          backgroundColor: Colors.green,
-        ),
-      );
-    } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Model self-test failed: $e'),
-          backgroundColor: Colors.red,
-        ),
-      );
-    }
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  UserProfile? _userProfile;
+  bool _isLoading = true;
+  int _dailySteps = 0;
+  late StepCounterService _stepCounterService;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadUserProfile();
+    _initializeStepCounter();
   }
 
-  Future<void> _runSampleAssetTest(BuildContext context) async {
-    final moveNetService = context.read<MoveNetService>();
-    try {
-      final keypoints =
-          await moveNetService.estimatePoseFromAsset(AppConstants.samplePoseAsset);
-
-      if (keypoints.isEmpty) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('No keypoints detected. Replace the sample image with a real pose.'),
-          ),
-        );
-        return;
+  void _initializeStepCounter() {
+    _stepCounterService = context.read<StepCounterService>();
+    // Listen to step count updates
+    _stepCounterService.dailyStepsStream.listen((steps) {
+      if (mounted) {
+        setState(() {
+          _dailySteps = steps;
+        });
       }
+    });
+  }
 
-      final classification = PostureClassifier.classify(keypoints);
-      final confidence = PostureClassifier.averageConfidence(keypoints);
-
-      showDialog(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('Sample Image Result'),
-          content: Text(
-            'Classification: $classification\n'
-            'Confidence: ${(confidence * 100).toStringAsFixed(1)}%\n'
-            'Keypoints detected: ${keypoints.length}',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('OK'),
-            ),
-          ],
-        ),
-      );
+  Future<void> _loadUserProfile() async {
+    final repository = context.read<UserProfileRepository>();
+    try {
+      final profile = await repository.getUserProfile('current_user');
+      setState(() {
+        _userProfile = profile;
+        _isLoading = false;
+      });
     } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Sample image test failed: $e\nEnsure assets/images/sample_pose.png is a valid image.',
-          ),
-          backgroundColor: Colors.red,
-        ),
-      );
+      setState(() => _isLoading = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    if (_isLoading) {
+      return Scaffold(
+        body: Container(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [Color(0xFF0A0A0A), Color(0xFF1A1A2E)],
+            ),
+          ),
+          child: const Center(
+            child: CircularProgressIndicator(color: Color(0xFF00D4FF)),
+          ),
+        ),
+      );
+    }
+
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('AI Posture Analyzer'),
-        centerTitle: true,
-        elevation: 0,
-      ),
+      backgroundColor: Colors.white,
       body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(16.0),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const SizedBox(height: 20),
-              // Welcome Card
-              Card(
-                elevation: 4,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(20.0),
-                  child: Column(
-                    children: [
-                      Icon(
-                        Icons.accessibility_new,
-                        size: 64,
-                        color: Theme.of(context).colorScheme.primary,
-                      ),
-                      const SizedBox(height: 16),
-                      Text(
-                        'Welcome to Posture Analyzer',
-                        style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                              fontWeight: FontWeight.bold,
-                            ),
-                        textAlign: TextAlign.center,
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        'Analyze your posture using AI-powered technology',
-                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                              color: Colors.grey[600],
-                            ),
-                        textAlign: TextAlign.center,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 32),
-              // Main Action Button - Live Camera
-              ElevatedButton.icon(
-                onPressed: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (context) => const CameraScreen(),
-                    ),
-                  );
-                },
-                icon: const Icon(Icons.camera_alt, size: 24),
-                label: const Text(
-                  'Live Pose Detection',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                ),
-                style: ElevatedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              // Secondary Action Button - Image Analysis
-              OutlinedButton.icon(
-                onPressed: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (context) => BlocProvider.value(
-                        value: context.read<PostureBloc>(),
-                        child: PostureAnalysisScreen(),
-                      ),
-                    ),
-                  );
-                },
-                icon: const Icon(Icons.image, size: 24),
-                label: const Text(
-                  'Analyze from Image',
-                  style: TextStyle(fontSize: 16),
-                ),
-                style: OutlinedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-              // Secondary Actions
+              // Top App Bar Row
               Row(
                 children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () {
-                        context.read<PostureBloc>().add(const LoadPostureHistoryEvent());
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('Loading posture history...'),
-                            duration: Duration(seconds: 2),
-                          ),
-                        );
-                      },
-                      icon: const Icon(Icons.history),
-                      label: const Text('History'),
-                      style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
+                  IconButton(
+                    icon: const Icon(Icons.menu, color: Colors.black87),
+                    onPressed: () {},
+                  ),
+                  const Expanded(
+                    child: Center(
+                      child: Text(
+                        'Fitness First Malaysia',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.black87,
                         ),
                       ),
                     ),
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () {
-                        showDialog(
-                          context: context,
-                          builder: (context) => AlertDialog(
-                            title: const Text('About'),
-                            content: const Text(
-                              'AI Posture Analyzer\n\n'
-                              'Version: 1.0.0\n\n'
-                              'Analyze your posture using advanced AI models.',
-                            ),
-                            actions: [
-                              TextButton(
-                                onPressed: () => Navigator.pop(context),
-                                child: const Text('OK'),
-                              ),
-                            ],
-                          ),
-                        );
-                      },
-                      icon: const Icon(Icons.info_outline),
-                      label: const Text('About'),
-                      style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
+                  IconButton(
+                    icon: const Icon(
+                      Icons.chat_bubble_outline,
+                      color: Colors.black87,
+                    ),
+                    onPressed: () {},
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+
+              // Greeting
+              Text(
+                'Hello',
+                style: GoogleFonts.poppins(
+                  fontSize: 28,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.black87,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                "Welcome back. Let's get started.",
+                style: GoogleFonts.poppins(fontSize: 14, color: Colors.black54),
+              ),
+              const SizedBox(height: 8),
+              // Show user name and steps to ensure fields are used
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    _userProfile?.name ?? 'User',
+                    style: GoogleFonts.poppins(
+                      fontSize: 14,
+                      color: Colors.black87,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  Text(
+                    'Steps today: $_dailySteps',
+                    style: GoogleFonts.poppins(
+                      fontSize: 14,
+                      color: Colors.black54,
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 24),
+              const SizedBox(height: 16),
 
-              Card(
-                elevation: 2,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
+              // Action chips (three rounded red buttons)
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    _buildActionButton(
+                      'Book Your\nNext Class',
+                      Colors.red.shade700,
+                      () {},
+                    ),
+                    const SizedBox(width: 12),
+                    _buildActionButton(
+                      'My Class\nBookings',
+                      Colors.red.shade700,
+                      () {},
+                    ),
+                    const SizedBox(width: 12),
+                    _buildActionButton(
+                      'Access\nQR Code',
+                      Colors.red.shade700,
+                      () {},
+                    ),
+                  ],
                 ),
-                child: Padding(
-                  padding: const EdgeInsets.all(16.0),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Text(
-                        'System Diagnostics',
-                        style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.bold,
-                            ),
-                      ),
-                      const SizedBox(height: 12),
-                      ElevatedButton.icon(
-                        onPressed: () => _runModelSelfTest(context),
-                        icon: const Icon(Icons.memory),
-                        label: const Text('Test Model Load'),
-                        style: ElevatedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      OutlinedButton.icon(
-                        onPressed: () => _runSampleAssetTest(context),
-                        icon: const Icon(Icons.photo_library),
-                        label: const Text('Test Sample Image'),
-                        style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                        ),
-                      ),
-                    ],
+              ),
+              const SizedBox(height: 16),
+
+              // Banner card
+              Card(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: AspectRatio(
+                  aspectRatio: 16 / 7,
+                  child: Image.asset(
+                    'assets/images/logo.jpeg',
+                    fit: BoxFit.cover,
+                    errorBuilder: (c, e, s) =>
+                        Container(color: Colors.grey.shade200),
                   ),
                 ),
               ),
+              const SizedBox(height: 18),
 
-              const SizedBox(height: 16),
-              // Status Card
-              BlocBuilder<PostureBloc, PostureState>(
-                builder: (context, state) {
-                  if (state is PostureHistoryLoaded && state.history.isNotEmpty) {
-                    return Card(
-                      color: Colors.blue[50],
-                      child: Padding(
-                        padding: const EdgeInsets.all(12.0),
-                        child: Row(
-                          children: [
-                            Icon(Icons.check_circle, color: Colors.blue[700]),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Text(
-                                '${state.history.length} analysis records found',
-                                style: TextStyle(
-                                  color: Colors.blue[900],
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    );
-                  }
-                  return const SizedBox.shrink();
-                },
+              // Section heading
+              Text(
+                'Your Personal Best Starts Here',
+                style: GoogleFonts.poppins(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.black87,
+                ),
               ),
+              const SizedBox(height: 4),
+              Text(
+                'with our Certified Fitness Coaches',
+                style: GoogleFonts.poppins(fontSize: 12, color: Colors.black54),
+              ),
+              const SizedBox(height: 12),
+
+              // Grid of feature tiles (2 columns)
+              GridView.count(
+                crossAxisCount: 2,
+                crossAxisSpacing: 12,
+                mainAxisSpacing: 12,
+                physics: const NeverScrollableScrollPhysics(),
+                shrinkWrap: true,
+                children: [
+                  _buildFeatureCard('My Personal\nTraining'),
+                  _buildFeatureCard('Activity &\nNutrition'),
+                  _buildFeatureCard('My\nChallenges'),
+                  _buildFeatureCard('Membership\nInfo'),
+                ],
+              ),
+              const SizedBox(height: 18),
+
+              // What's On
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    "What's On",
+                    style: GoogleFonts.poppins(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.black87,
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () {},
+                    child: Text(
+                      'See all',
+                      style: GoogleFonts.poppins(color: Colors.red.shade700),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              SizedBox(
+                height: 120,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemBuilder: (c, i) =>
+                      _buildWhatsOnCard('assets/images/logo.jpeg'),
+                  separatorBuilder: (_, __) => const SizedBox(width: 12),
+                  itemCount: 5,
+                ),
+              ),
+              const SizedBox(height: 24),
+
+              // Quick access to Camera (existing feature)
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.red.shade700,
+                  minimumSize: const Size.fromHeight(48),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const CameraScreen()),
+                ),
+                icon: const Icon(Icons.camera_alt_outlined),
+                label: Text(
+                  'Start Exercise',
+                  style: GoogleFonts.poppins(fontSize: 16),
+                ),
+              ),
+              const SizedBox(height: 32),
             ],
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildActionButton(String text, Color color, VoidCallback onTap) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        decoration: BoxDecoration(
+          color: color,
+          borderRadius: BorderRadius.circular(16),
+          boxShadow: [
+            BoxShadow(
+              color: color.withValues(alpha: 0.2),
+              blurRadius: 6,
+              offset: const Offset(0, 3),
+            ),
+          ],
+        ),
+        child: Text(
+          text,
+          style: GoogleFonts.poppins(
+            color: Colors.white,
+            fontWeight: FontWeight.w600,
+            fontSize: 14,
+          ),
+          textAlign: TextAlign.center,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildFeatureCard(String title) {
+    return Card(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      clipBehavior: Clip.antiAlias,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Image.asset(
+            'assets/images/logo.jpeg',
+            fit: BoxFit.cover,
+            colorBlendMode: BlendMode.darken,
+            color: Colors.black26,
+          ),
+          Container(
+            padding: const EdgeInsets.all(12),
+            alignment: Alignment.bottomLeft,
+            child: Text(
+              title,
+              style: GoogleFonts.poppins(
+                color: Colors.white,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildWhatsOnCard(String imagePath) {
+    return Card(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      clipBehavior: Clip.antiAlias,
+      child: SizedBox(
+        width: 200,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            Image.asset(imagePath, fit: BoxFit.cover),
+            Container(
+              alignment: Alignment.bottomLeft,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Colors.transparent, Colors.black26],
+                ),
+              ),
+              child: Text(
+                'Community Event',
+                style: GoogleFonts.poppins(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );

@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "983531152388",
+    "project_id": "gym-mate-5046d",
+    "storage_bucket": "gym-mate-5046d.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:983531152388:android:22bb23ff206058dbfe8151",
+        "android_client_info": {
+          "package_name": "com.example.mobile_app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBM-2JEFSC57gAMX69Xwa8xIaPogUtOhlo"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

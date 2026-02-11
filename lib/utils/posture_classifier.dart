@@ -3,6 +3,8 @@ import '../domain/entities/posture_entity.dart';
 class PostureClassifier {
   const PostureClassifier._();
 
+  static const double _minDetectionConfidence = 0.3;
+
   static double averageConfidence(List<KeypointEntity> keypoints) {
     if (keypoints.isEmpty) {
       return 0;
@@ -12,6 +14,10 @@ class PostureClassifier {
   }
 
   static String classify(List<KeypointEntity> keypoints) {
+    if (averageConfidence(keypoints) < _minDetectionConfidence) {
+      return 'no_person';
+    }
+
     final leftShoulder = _keypointByIndex(keypoints, 5);
     final rightShoulder = _keypointByIndex(keypoints, 6);
     final leftHip = _keypointByIndex(keypoints, 11);
